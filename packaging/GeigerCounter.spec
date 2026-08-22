@@ -1,8 +1,8 @@
 """Cross-platform PyInstaller recipe for the argparse command application."""
 
-import glob
 from pathlib import Path
 import sys
+import sysconfig
 
 from PyInstaller.utils.hooks import collect_all
 
@@ -13,16 +13,38 @@ entrypoint = spec_dir / "entrypoint.py"
 source_root = project_root / "src"
 
 scapy_datas, scapy_binaries, scapy_hidden = collect_all("scapy")
-portaudio_datas, portaudio_binaries, portaudio_hidden = collect_all("_sounddevice_data")
+
+portaudio_datas = []
+portaudio_binaries = []
+portaudio_hidden = []
+if not sys.platform.startswith("linux"):
+    # The sounddevice wheel bundles PortAudio on Windows and macOS. Linux uses
+    # the system library installed by the build workflow instead.
+    portaudio_datas, portaudio_binaries, portaudio_hidden = collect_all(
+        "_sounddevice_data"
+    )
 
 system_binaries = []
 if sys.platform.startswith("linux"):
     # sounddevice and Scapy load these dynamically, so PyInstaller cannot infer
     # them from imports. CI installs their development packages before freezing.
-    for pattern in ("/usr/lib/**/libportaudio.so.2", "/usr/lib/**/libpcap.so.*"):
-        matches = glob.glob(pattern, recursive=True)
-        if matches:
-            system_binaries.append((matches[0], "."))
+    # Keep this lookup bounded: recursively globbing /usr/lib can take many
+    # minutes on a GitHub-hosted runner.
+    multiarch = sysconfig.get_config_var("MULTIARCH")
+    library_dirs = [Path("/usr/lib"), Path("/lib")]
+    if multiarch:
+        library_dirs = [
+            Path("/usr/lib") / multiarch,
+            Path("/lib") / multiarch,
+            *library_dirs,
+        ]
+
+    for pattern in ("libportaudio.so.2", "libpcap.so.*"):
+        for library_dir in library_dirs:
+            matches = sorted(library_dir.glob(pattern))
+            if matches:
+                system_binaries.append((str(matches[0]), "."))
+                break
 
 a = Analysis(
     [str(entrypoint)],
