@@ -1,0 +1,4 @@
+include README.md
+include packaging/GeigerCounter.spec
+include packaging/entrypoint.py
+recursive-include tests test_*.py
