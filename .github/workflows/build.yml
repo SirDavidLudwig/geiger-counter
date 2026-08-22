@@ -48,3 +48,43 @@ jobs:
         with:
           name: geiger-counter-${{ matrix.artifact }}
           path: dist/GeigerCounter*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [python-package, native-executable]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package
+          path: release-assets/python
+      - uses: actions/download-artifact@v4
+        with:
+          name: geiger-counter-windows
+          path: release-assets/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: geiger-counter-macos
+          path: release-assets/macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: geiger-counter-linux
+          path: release-assets/linux
+      - name: Package release files
+        run: |
+          mkdir release-files
+          cp release-assets/python/* release-files/
+          (cd release-assets/windows && zip -r ../../release-files/geiger-counter-windows.zip .)
+          tar -czf release-files/geiger-counter-macos.tar.gz -C release-assets/macos .
+          tar -czf release-files/geiger-counter-linux.tar.gz -C release-assets/linux .
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release-files/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release-files/* --generate-notes --title "Geiger Counter $GITHUB_REF_NAME"
+          fi
